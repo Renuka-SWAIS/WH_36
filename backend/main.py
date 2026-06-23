@@ -3,10 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
-from database import get_db
-import models
-
-from schemas import (
+from .database import get_db
+from . import models
+from .schemas import (
     ProductCreate,
     ProductUpdate,
     ProductResponse,
@@ -21,7 +20,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:3002",
-        "http://localhost:3000"
+        "http://localhost:3000",
+        "http://localhost:9002"
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -51,30 +51,16 @@ def get_dashboard(db: Session = Depends(get_db)):
     total_products = db.query(models.Product).count()
 
     total_categories = len(
-        set(
-            p.category
-            for p in db.query(models.Product).all()
-        )
+        set(p.category for p in db.query(models.Product).all())
     )
 
     inventory = db.query(models.Inventory).all()
-
-    total_inventory = sum(
-        item.quantity
-        for item in inventory
-    )
+    total_inventory = sum(item.quantity for item in inventory)
 
     locations = db.query(models.Location).all()
 
-    total_capacity = sum(
-        l.capacity
-        for l in locations
-    )
-
-    occupied = sum(
-        l.occupied_capacity
-        for l in locations
-    )
+    total_capacity = sum(l.capacity or 0 for l in locations)
+    occupied = sum(l.occupied_capacity or 0 for l in locations)
 
     warehouse_utilization = round(
         (occupied / total_capacity) * 100,
@@ -84,20 +70,16 @@ def get_dashboard(db: Session = Depends(get_db)):
     logs = db.query(models.PickingLog).all()
 
     avg_pick_time = round(
-        sum(log.pick_time_seconds for log in logs)
-        / len(logs),
+        sum(log.pick_time_seconds for log in logs) / len(logs),
         2
     ) if logs else 0
 
     avg_distance = round(
-        sum(float(log.distance_meters) for log in logs)
-        / len(logs),
+        sum(float(log.distance_meters) for log in logs) / len(logs),
         2
     ) if logs else 0
 
-    pending_ai = db.query(
-        models.AIRecommendation
-    ).count()
+    pending_ai = db.query(models.AIRecommendation).count()
 
     return {
         "total_products": total_products,
@@ -110,13 +92,12 @@ def get_dashboard(db: Session = Depends(get_db)):
     }
 
 
-# ---------------- GET PRODUCTS ----------------
+# ---------------- PRODUCTS ----------------
 @app.get("/products", response_model=list[ProductResponse])
 def get_products(db: Session = Depends(get_db)):
     return db.query(models.Product).all()
 
 
-# ---------------- CREATE PRODUCT ----------------
 @app.post("/products")
 def create_product(product: ProductCreate, db: Session = Depends(get_db)):
 
@@ -125,10 +106,7 @@ def create_product(product: ProductCreate, db: Session = Depends(get_db)):
     ).order_by(models.Location.occupied_capacity.asc()).first()
 
     if not location:
-        raise HTTPException(
-            status_code=400,
-            detail="No warehouse space available"
-        )
+        raise HTTPException(status_code=400, detail="No warehouse space available")
 
     new_product = models.Product(
         sku_code=product.sku_code,
@@ -140,9 +118,7 @@ def create_product(product: ProductCreate, db: Session = Depends(get_db)):
     db.add(new_product)
     db.flush()
 
-    location.occupied_capacity = (
-        location.occupied_capacity or 0
-    ) + 1
+    location.occupied_capacity = (location.occupied_capacity or 0) + 1
 
     new_inventory = models.Inventory(
         product_id=new_product.product_id,
@@ -161,23 +137,15 @@ def create_product(product: ProductCreate, db: Session = Depends(get_db)):
     }
 
 
-# ---------------- UPDATE PRODUCT ----------------
 @app.put("/products/{product_id}")
-def update_product(
-    product_id: int,
-    product: ProductCreate,
-    db: Session = Depends(get_db)
-):
+def update_product(product_id: int, product: ProductCreate, db: Session = Depends(get_db)):
 
     db_product = db.query(models.Product).filter(
         models.Product.product_id == product_id
     ).first()
 
     if not db_product:
-        raise HTTPException(
-            status_code=404,
-            detail="Product not found"
-        )
+        raise HTTPException(status_code=404, detail="Product not found")
 
     db_product.sku_code = product.sku_code
     db_product.product_name = product.product_name
@@ -186,27 +154,18 @@ def update_product(
 
     db.commit()
 
-    return {
-        "message": "Product updated successfully"
-    }
+    return {"message": "Product updated successfully"}
 
 
-# ---------------- DELETE PRODUCT ----------------
 @app.delete("/products/{product_id}")
-def delete_product(
-    product_id: int,
-    db: Session = Depends(get_db)
-):
+def delete_product(product_id: int, db: Session = Depends(get_db)):
 
     product = db.query(models.Product).filter(
         models.Product.product_id == product_id
     ).first()
 
     if not product:
-        raise HTTPException(
-            status_code=404,
-            detail="Product not found"
-        )
+        raise HTTPException(status_code=404, detail="Product not found")
 
     inventory = db.query(models.Inventory).filter(
         models.Inventory.product_id == product_id
@@ -216,40 +175,28 @@ def delete_product(
         db.delete(inventory)
 
     db.delete(product)
-
     db.commit()
 
-    return {
-        "message": "Product deleted successfully"
-    }
+    return {"message": "Product deleted successfully"}
 
 
-# ---------------- GET INVENTORY ----------------
+# ---------------- INVENTORY ----------------
 @app.get("/inventory", response_model=list[InventoryResponse])
 def get_inventory(db: Session = Depends(get_db)):
     return db.query(models.Inventory).all()
 
 
-# ---------------- UPDATE STOCK ----------------
 @app.put("/inventory/{product_id}")
-def update_stock(
-    product_id: int,
-    data: StockUpdate,
-    db: Session = Depends(get_db)
-):
+def update_stock(product_id: int, data: StockUpdate, db: Session = Depends(get_db)):
 
     inventory = db.query(models.Inventory).filter(
         models.Inventory.product_id == product_id
     ).first()
 
     if not inventory:
-        raise HTTPException(
-            status_code=404,
-            detail="Inventory not found"
-        )
+        raise HTTPException(status_code=404, detail="Inventory not found")
 
     inventory.quantity = data.quantity
-
     db.commit()
 
     return {
@@ -259,26 +206,19 @@ def update_stock(
     }
 
 
-# ---------------- DEMAND FORECAST ----------------
+# ---------------- FORECAST ----------------
 @app.get("/forecast/{product_id}")
-def get_forecast(
-    product_id: int,
-    db: Session = Depends(get_db)
-):
+def get_forecast(product_id: int, db: Session = Depends(get_db)):
 
-    forecast = db.query(
-        models.DemandForecast
-    ).filter(
+    forecast = db.query(models.DemandForecast).filter(
         models.DemandForecast.product_id == product_id
     ).all()
 
     if not forecast:
-        raise HTTPException(
-            status_code=404,
-            detail="No forecast data found"
-        )
+        raise HTTPException(status_code=404, detail="No forecast data found")
 
     return forecast
+
 
 # ---------------- AI OPTIMIZATION ----------------
 @app.get("/ai/optimize")
@@ -286,28 +226,16 @@ def optimize_layout(db: Session = Depends(get_db)):
 
     recommendations = []
 
-    forecasts = db.query(
-        models.DemandForecast
-    ).all()
-
-    locations = db.query(
-        models.Location
-    ).all()
+    forecasts = db.query(models.DemandForecast).all()
+    locations = db.query(models.Location).all()
 
     if not locations:
-        return {
-            "message": "No locations available"
-        }
+        return {"message": "No locations available"}
 
-    best_location = min(
-        locations,
-        key=lambda x: x.occupied_capacity
-    )
+    best_location = min(locations, key=lambda x: x.occupied_capacity or 0)
 
     for forecast in forecasts:
-
         if forecast.predicted_demand > forecast.current_demand:
-
             recommendations.append({
                 "product_id": forecast.product_id,
                 "current_demand": forecast.current_demand,
@@ -318,8 +246,9 @@ def optimize_layout(db: Session = Depends(get_db)):
             })
 
     return recommendations
-    
-# ---------------- WAREHOUSE LOCATIONS ----------------
+
+
+# ---------------- LOCATIONS ----------------
 @app.get("/locations")
 def get_locations(db: Session = Depends(get_db)):
 
@@ -328,10 +257,8 @@ def get_locations(db: Session = Depends(get_db)):
     result = []
 
     for loc in locations:
-
         utilization = 0
-
-        if loc.capacity and loc.capacity > 0:
+        if loc.capacity:
             utilization = round(
                 (loc.occupied_capacity / loc.capacity) * 100,
                 2
@@ -348,32 +275,27 @@ def get_locations(db: Session = Depends(get_db)):
 
     return result
 
-# ---------------- WAREHOUSE HEATMAP ----------------
+
+# ---------------- HEATMAP ----------------
 @app.get("/warehouse/heatmap")
 def warehouse_heatmap(db: Session = Depends(get_db)):
 
     locations = db.query(models.Location).all()
 
-    result = []
-
-    for loc in locations:
-
-        utilization = 0
-
-        if loc.capacity > 0:
-            utilization = round(
-                (loc.occupied_capacity / loc.capacity) * 100,
-                2
-            )
-
-        result.append({
+    return [
+        {
             "rack": loc.rack_no,
             "shelf": loc.shelf_no,
-            "utilization": utilization
-        })
+            "utilization": round(
+                (loc.occupied_capacity / loc.capacity) * 100,
+                2
+            ) if loc.capacity else 0
+        }
+        for loc in locations
+    ]
 
-    return result
 
+# ---------------- LAYOUT ----------------
 @app.get("/warehouse/layout")
 def warehouse_layout(db: Session = Depends(get_db)):
 
@@ -382,7 +304,6 @@ def warehouse_layout(db: Session = Depends(get_db)):
     result = []
 
     for loc in locations:
-
         zone = db.query(models.Zone).filter(
             models.Zone.zone_id == loc.zone_id
         ).first()
@@ -401,20 +322,20 @@ def warehouse_layout(db: Session = Depends(get_db)):
 
     return result
 
+
+# ---------------- AI RECOMMENDATIONS ----------------
 @app.get("/ai/recommendations")
 def ai_recommendations(db: Session = Depends(get_db)):
-
-    recommendations = []
 
     low_stock = db.query(models.Inventory).filter(
         models.Inventory.quantity < 5
     ).all()
 
-    for item in low_stock:
-        recommendations.append({
+    return [
+        {
             "product_id": item.product_id,
             "reason": "Low stock - reorder needed",
             "suggestion": "Restock immediately"
-        })
-
-    return recommendations
+        }
+        for item in low_stock
+    ]

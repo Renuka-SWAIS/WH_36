@@ -3,7 +3,6 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 from dotenv import load_dotenv
 import os
 
-# Load environment variables from .env
 load_dotenv()
 
 print("DB_HOST =", os.getenv("DB_HOST"))

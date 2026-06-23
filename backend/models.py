@@ -1,8 +1,7 @@
 from sqlalchemy import Column, Integer, String, Numeric, ForeignKey, TIMESTAMP, Date
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
-from database import Base
-
+from .database import Base   # ✅ FIXED
 
 # ---------------- USERS ----------------
 class User(Base):
@@ -13,7 +12,6 @@ class User(Base):
     email = Column(String(100), unique=True)
     password = Column(String(255))
     role = Column(String(50))
-
     created_at = Column(TIMESTAMP, server_default=func.now())
 
 
@@ -86,7 +84,6 @@ class OrderHistory(Base):
     order_id = Column(Integer, primary_key=True, autoincrement=True)
     product_id = Column(Integer, ForeignKey("wh_products.product_id"))
     quantity = Column(Integer)
-
     order_date = Column(Date)
 
 
@@ -100,7 +97,6 @@ class PickingLog(Base):
     employee_name = Column(String(100))
     pick_time_seconds = Column(Integer)
     distance_meters = Column(Numeric(10, 2))
-
     pick_date = Column(Date)
 
 
@@ -113,7 +109,6 @@ class DemandForecast(Base):
 
     current_demand = Column(Integer)
     predicted_demand = Column(Integer)
-
     forecast_date = Column(Date)
 
 
@@ -126,7 +121,6 @@ class AIRecommendation(Base):
 
     current_location = Column(String(20))
     suggested_location = Column(String(20))
-
     confidence_score = Column(Numeric(5, 2))
     expected_benefit = Column(String(100))
     status = Column(String(20), default="PENDING")
@@ -142,5 +136,4 @@ class LayoutChange(Base):
     old_location = Column(String(20))
     new_location = Column(String(20))
     changed_by = Column(String(100))
-
     changed_date = Column(Date)
